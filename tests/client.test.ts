@@ -6,7 +6,7 @@ import {
   type TransactionPage
 } from '../src/client.js'
 import { CkAuthError, isCkAuthError } from '../src/authError.js'
-import { makeJwt } from './helpers.js'
+import { fakeJwt } from '@chrischall/mcp-utils/test'
 
 describe('CreditKarmaClient — token management', () => {
   let client: CreditKarmaClient
@@ -437,17 +437,17 @@ describe('isJwtExpired', () => {
   })
 
   it('returns false when JWT has no exp claim', () => {
-    expect(isJwtExpired(makeJwt({ sub: 'x' }))).toBe(false)
+    expect(isJwtExpired(fakeJwt({ sub: 'x' }))).toBe(false)
   })
 
   it('returns true when JWT exp is in the past', () => {
     const past = Math.floor(Date.now() / 1000) - 3600
-    expect(isJwtExpired(makeJwt({ exp: past }))).toBe(true)
+    expect(isJwtExpired(fakeJwt({ exp: past }))).toBe(true)
   })
 
   it('returns false when JWT exp is in the future', () => {
     const future = Math.floor(Date.now() / 1000) + 3600
-    expect(isJwtExpired(makeJwt({ exp: future }))).toBe(false)
+    expect(isJwtExpired(fakeJwt({ exp: future }))).toBe(false)
   })
 })
 
@@ -458,14 +458,14 @@ describe('warnIfRefreshTokenExpired', () => {
 
   it('warns when the refresh token is already expired', () => {
     const past = Math.floor(Date.now() / 1000) - 3600
-    warnIfRefreshTokenExpired(makeJwt({ exp: past }))
+    warnIfRefreshTokenExpired(fakeJwt({ exp: past }))
     expect(errSpy).toHaveBeenCalledTimes(1)
     expect(errSpy.mock.calls[0][0]).toMatch(/refresh token in CK_COOKIES has expired/)
   })
 
   it('is a no-op when the refresh token is still valid', () => {
     const future = Math.floor(Date.now() / 1000) + 3600
-    warnIfRefreshTokenExpired(makeJwt({ exp: future }))
+    warnIfRefreshTokenExpired(fakeJwt({ exp: future }))
     expect(errSpy).not.toHaveBeenCalled()
   })
 
@@ -517,7 +517,7 @@ describe('CreditKarmaClient — refreshAccessToken header propagation', () => {
   afterEach(() => vi.restoreAllMocks())
 
   it('includes ck-trace-id when JWT has a glid claim', async () => {
-    const token = makeJwt({ glid: 'trace-me' })
+    const token = fakeJwt({ glid: 'trace-me' })
     const c = new CreditKarmaClient(token, 'ref', 'CKTRKID=cookie-id')
     const spy = vi.spyOn(global, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify({ accessToken: 'new' }), { status: 200 })
@@ -529,7 +529,7 @@ describe('CreditKarmaClient — refreshAccessToken header propagation', () => {
   })
 
   it('omits ck-trace-id when JWT lacks a glid claim', async () => {
-    const token = makeJwt({ sub: 'x' })
+    const token = fakeJwt({ sub: 'x' })
     const c = new CreditKarmaClient(token, 'ref')
     const spy = vi.spyOn(global, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify({ accessToken: 'new' }), { status: 200 })

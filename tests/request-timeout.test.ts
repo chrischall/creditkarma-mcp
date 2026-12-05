@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { CreditKarmaClient, REQUEST_TIMEOUT_MS } from '../src/client.js'
 import { searchVaultConnections } from '../src/vault.js'
-import { makeJwt } from './helpers.js'
+import { fakeJwt } from '@chrischall/mcp-utils/test'
 
 // fleet-audit#389: every Credit Karma / Intuit request carries an abort
 // deadline, so a hung CK or Akamai connection fails the call instead of
 // leaving ck_sync_transactions pending until the host gives up.
 
-const live = () => makeJwt({ glid: 'g1', exp: Math.floor(Date.now() / 1000) + 3600 })
+const live = () => fakeJwt({ glid: 'g1', exp: Math.floor(Date.now() / 1000) + 3600 })
 
 function signalOf(spy: ReturnType<typeof vi.spyOn>): AbortSignal | undefined {
   const init = spy.mock.calls[0]?.[1] as RequestInit | undefined

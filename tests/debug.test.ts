@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { debugEnabled, debugLog, jwtTimes, debugBody, headerNames, responseHeaders } from '../src/debug.js'
 import { CreditKarmaClient } from '../src/client.js'
-import { makeJwt } from './helpers.js'
+import { fakeJwt } from '@chrischall/mcp-utils/test'
 
 const nowS = () => Math.floor(Date.now() / 1000)
 
@@ -33,7 +33,7 @@ describe('CK_DEBUG gate', () => {
 
 describe('jwtTimes', () => {
   it('reports iat/exp and relative seconds — never the token', () => {
-    const t = makeJwt({ iat: nowS() - 120, exp: nowS() + 780 })
+    const t = fakeJwt({ iat: nowS() - 120, exp: nowS() + 780 })
     const r = jwtTimes(t)
     expect(r.present).toBe(true)
     expect(r.issued_ago_s).toBeGreaterThanOrEqual(119)
@@ -51,7 +51,7 @@ describe('jwtTimes', () => {
 
 describe('debugBody', () => {
   it('keeps the first 500 chars and redacts the given secrets and any JWT', () => {
-    const jwt = makeJwt({ sub: 'x' })
+    const jwt = fakeJwt({ sub: 'x' }, { alg: 'RS512', signature: 'fake-sig' }) // a signed-looking token, as CK sends
     const body = `token=${jwt} refresh=secret-refresh ` + 'y'.repeat(1000)
     const out = debugBody(body, ['secret-refresh'])
     expect(out.length).toBeLessThanOrEqual(501)
@@ -88,8 +88,8 @@ describe('header helpers', () => {
 describe('refresh call is traced under CK_DEBUG', () => {
   it('logs URL, method, header names, body shape, status, headers and a redacted body head', async () => {
     process.env.CK_DEBUG = '1'
-    const access = makeJwt({ iat: nowS() - 60, exp: nowS() + 600 })
-    const refresh = makeJwt({ iat: nowS() - 60, exp: nowS() + 28800 })
+    const access = fakeJwt({ iat: nowS() - 60, exp: nowS() + 600 })
+    const refresh = fakeJwt({ iat: nowS() - 60, exp: nowS() + 28800 })
     const c = new CreditKarmaClient(access, refresh, 'CKTRKID=trk-secret')
     vi.spyOn(global, 'fetch').mockResolvedValueOnce(
       new Response(`<!DOCTYPE html><html>echo ${refresh}</html>`, {

@@ -19,11 +19,3 @@ export function fakeServer(): { server: McpServer; calls: RegisterCall[] } {
   } as unknown as McpServer
   return { server, calls }
 }
-
-/** Build a fake JWT (header.payload.sig) with the given payload claims. The
- *  signature is bogus — these tests never verify, only decode. */
-export function makeJwt(payload: Record<string, unknown>): string {
-  const header = Buffer.from(JSON.stringify({ alg: 'RS512', typ: 'JWT' })).toString('base64url')
-  const body = Buffer.from(JSON.stringify(payload)).toString('base64url')
-  return `${header}.${body}.fake-sig`
-}

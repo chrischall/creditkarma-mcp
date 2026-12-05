@@ -19,7 +19,7 @@ vi.mock('@fetchproxy/bootstrap', () => ({
 import { resolveAuth, resolveLocalAuth, splitCkatCookie, loadAuthIntoClient, applyCookiesToClient } from '../src/auth.js'
 import { CreditKarmaClient } from '../src/client.js'
 import { CkAuthError, isCkAuthError } from '../src/authError.js'
-import { makeJwt } from './helpers.js'
+import { fakeJwt } from '@chrischall/mcp-utils/test'
 import { saveSession } from '../src/session.js'
 import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
@@ -27,7 +27,7 @@ import { join } from 'path'
 
 /** A refresh JWT whose `exp` is `secondsFromNow` away (negative ⇒ expired). */
 const refreshJwt = (secondsFromNow: number) =>
-  makeJwt({ glid: 'g1', exp: Math.floor(Date.now() / 1000) + secondsFromNow })
+  fakeJwt({ glid: 'g1', exp: Math.floor(Date.now() / 1000) + secondsFromNow })
 
 describe('resolveAuth', () => {
   let originalCookies: string | undefined
@@ -395,8 +395,8 @@ describe('resolveAuth', () => {
 
     it('traces the source, cookie NAMES and JWT timings under CK_DEBUG — never values', async () => {
       const nowS = Math.floor(Date.now() / 1000)
-      const acc = makeJwt({ iat: nowS - 30, exp: nowS + 870 })
-      const ref = makeJwt({ iat: nowS - 30, exp: nowS + 28800 })
+      const acc = fakeJwt({ iat: nowS - 30, exp: nowS + 870 })
+      const ref = fakeJwt({ iat: nowS - 30, exp: nowS + 28800 })
       bootstrapMock.mockResolvedValue({
         cookies: { CKAT: `${acc}%3B${ref}`, CKTRKID: 'trk-secret' },
         localStorage: {},

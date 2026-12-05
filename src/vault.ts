@@ -34,10 +34,10 @@ const SEARCH_BODY = {
   intents: ['BankingAggregation', 'investment/investmentportfolio'],
 }
 
-/** Categories whose balance is money owed, stored negative like transactions. */
 /** Upstream strings are read trimmed; a blank one counts as absent. */
 const TRIM = { trim: true } as const
 
+/** Categories whose balance is money owed, stored negative like transactions. */
 const LIABILITY_CATEGORIES = new Set(['LOAN', 'LINEOFCREDIT'])
 
 /** The Intuit token from an `idxAuth` response; throws the server's reason otherwise. */

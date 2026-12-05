@@ -16,7 +16,8 @@ export type Bureau = 'transunion' | 'equifax'
 /** The `bureau` variable CK's credit-report operations take. */
 export const BUREAU_CODE: Record<Bureau, number> = { transunion: 1, equifax: 2 }
 
-import { obj, throwOnGraphqlErrors } from './json.js'
+import { asRecord } from '@chrischall/mcp-utils'
+import { throwOnGraphqlErrors } from './json.js'
 
 // ---------------------------------------------------------------------------
 // Credit report
@@ -29,8 +30,8 @@ import { obj, throwOnGraphqlErrors } from './json.js'
  */
 export function newestReportDate(json: unknown, bureau: Bureau): string {
   throwOnGraphqlErrors(json, 'getCreditReportHistory')
-  const reports = obj(obj(json)?.['data'])?.['creditReportsV2']
-  const history = obj(obj(reports)?.[`${bureau}ReportHistory`])
+  const reports = asRecord(asRecord(json)?.['data'])?.['creditReportsV2']
+  const history = asRecord(asRecord(reports)?.[`${bureau}ReportHistory`])
   const dates = (Array.isArray(history?.['reportDates']) ? history['reportDates'] : [])
     .filter((d): d is string => typeof d === 'string' && d !== '')
   if (dates.length === 0) throw new Error(`Credit Karma has no ${bureau} credit reports for this account.`)
@@ -62,7 +63,7 @@ export interface CreditReportAccount {
 }
 
 function amountOf(v: unknown): number | null {
-  const amount = obj(v)?.['amount']
+  const amount = asRecord(v)?.['amount']
   if (typeof amount !== 'string' || amount.trim() === '') return null
   const n = Number(amount)
   return Number.isFinite(n) ? n : null
@@ -76,8 +77,8 @@ function positiveOrNull(n: number | null): number | null {
 /** Open tradelines from a `getCreditReport` response. Closed ones are dropped. */
 export function parseCreditReport(json: unknown, bureau: Bureau): CreditReportAccount[] {
   throwOnGraphqlErrors(json, 'getCreditReport')
-  const report = obj(obj(obj(obj(json)?.['data'])?.['creditReportsV2'])?.['creditReport'])
-  const tradelines = obj(report?.['tradelines'])
+  const report = asRecord(asRecord(asRecord(asRecord(json)?.['data'])?.['creditReportsV2'])?.['creditReport'])
+  const tradelines = asRecord(report?.['tradelines'])
   if (!tradelines) throw new Error('getCreditReport response is missing `creditReport.tradelines`.')
 
   const accounts: CreditReportAccount[] = []
@@ -85,12 +86,12 @@ export function parseCreditReport(json: unknown, bureau: Bureau): CreditReportAc
     const list = tradelines[group]
     if (!Array.isArray(list)) continue
     for (const raw of list) {
-      const t = obj(raw)
+      const t = asRecord(raw)
       if (!t || t['isOpen'] !== true) continue
       const hash = t['accountNumber']
       const balance = amountOf(t['currentBalance'])
       if (typeof hash !== 'string' || hash === '' || balance === null) continue
-      const institution = obj(t['institution'])?.['name']
+      const institution = asRecord(t['institution'])?.['name']
       accounts.push({
         key: `cr:${bureau}:${hash}`,
         institution: typeof institution === 'string' ? institution : null,

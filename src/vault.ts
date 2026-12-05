@@ -16,8 +16,8 @@
  * is unaffected.
  */
 import { randomUUID } from 'node:crypto'
-import { truncateErrorMessage, detectEdgeBlock, EdgeBlockedError } from '@chrischall/mcp-utils'
-import { obj, str, throwOnGraphqlErrors } from './json.js'
+import { truncateErrorMessage, assertNotEdgeBlocked, asRecord, asString } from '@chrischall/mcp-utils'
+import { throwOnGraphqlErrors } from './json.js'
 import { boundedFetch } from './http.js'
 
 export const VAULT_SEARCH_URL = 'https://vault.api.intuit.com/v2/search/connections'
@@ -35,12 +35,15 @@ const SEARCH_BODY = {
 }
 
 /** Categories whose balance is money owed, stored negative like transactions. */
+/** Upstream strings are read trimmed; a blank one counts as absent. */
+const TRIM = { trim: true } as const
+
 const LIABILITY_CATEGORIES = new Set(['LOAN', 'LINEOFCREDIT'])
 
 /** The Intuit token from an `idxAuth` response; throws the server's reason otherwise. */
 export function parseIdxAuthToken(json: unknown): string {
   throwOnGraphqlErrors(json, 'idxAuth')
-  const node = obj(obj(obj(obj(json)?.['data'])?.['prime'])?.['idxAuth'])
+  const node = asRecord(asRecord(asRecord(asRecord(json)?.['data'])?.['prime'])?.['idxAuth'])
   const token = node?.['token']
   if (typeof token === 'string' && token !== '') return token
   const message = node?.['message']
@@ -63,8 +66,7 @@ export async function searchVaultConnections(idxToken: string): Promise<unknown>
   })
   const text = await res.text()
   if (!res.ok) {
-    const edge = detectEdgeBlock({ body: text, headers: res.headers, status: res.status })
-    if (edge) throw new EdgeBlockedError(res.status, edge.vendor, { service: 'vault.api.intuit.com', method: 'POST', path: '/v2/search/connections' })
+    assertNotEdgeBlocked({ body: text, headers: res.headers, status: res.status }, { service: 'vault.api.intuit.com', method: 'POST', path: '/v2/search/connections' })
     throw new Error(`Intuit vault search failed: HTTP ${res.status}: ${truncateErrorMessage(text, 200).trim()}`)
   }
   try {
@@ -98,30 +100,30 @@ export function parseVaultAccounts(json: unknown): VaultAccount[] {
   if (!Array.isArray(json)) throw new Error('vault connections response is not a list')
   const accounts: VaultAccount[] = []
   for (const rawConnection of json) {
-    const connection = obj(rawConnection)
+    const connection = asRecord(rawConnection)
     if (!connection || !Array.isArray(connection['accounts'])) continue
-    const provider = str(connection['name'])
+    const provider = asString(connection['name'], TRIM) ?? ''
     for (const raw of connection['accounts']) {
-      const a = obj(raw)
-      const urn = str(a?.['accountId'])
+      const a = asRecord(raw)
+      const urn = asString(a?.['accountId'], TRIM) ?? ''
       if (!a || urn === '' || a['status'] !== 'OPEN') continue
-      const category = str(a['accountCategory'])
+      const category = asString(a['accountCategory'], TRIM) ?? ''
       const liability = LIABILITY_CATEGORIES.has(category)
-      const amount = str(a['currentBalance']) === '' ? NaN : Number(a['currentBalance'])
+      const amount = asString(a['currentBalance'], TRIM) === undefined ? NaN : Number(a['currentBalance'])
       const balance = Number.isFinite(amount) ? (liability ? -Math.abs(amount) || 0 : amount) : null
       const max = a['creditMaximumAmount']
       const creditLimit = liability && typeof max === 'number' && max > 0 ? max : null
       accounts.push({
         urn,
         provider,
-        name: str(a['nickName']) || provider,
-        last4: str(a['accountNumberMasked']).match(/(\d{4})$/)?.[1] ?? null,
-        type: str(a['accountType']),
+        name: asString(a['nickName'], TRIM) ?? provider,
+        last4: asString(a['accountNumberMasked'], TRIM)?.match(/(\d{4})$/)?.[1] ?? null,
+        type: asString(a['accountType'], TRIM) ?? '',
         category,
         balance,
         creditLimit,
         availableCredit: creditLimit !== null && balance !== null ? creditLimit + balance : null,
-        asOf: str(a['lastSuccessfulRefreshTime']) || str(connection['lastSuccessTime']) || null,
+        asOf: asString(a['lastSuccessfulRefreshTime'], TRIM) ?? asString(connection['lastSuccessTime'], TRIM) ?? null,
       })
     }
   }

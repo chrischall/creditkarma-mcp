@@ -88,6 +88,11 @@ describe('parseVaultAccounts', () => {
     expect(parseVaultAccounts(json)[0]).toMatchObject({ provider: 'Padded Bank', name: 'Padded Bank' })
   })
 
+  it('reads a missing or non-string provider, category and type as empty text', () => {
+    const json = [{ name: 42, accounts: [{ accountId: URN(1), status: 'OPEN', currentBalance: '5', nickName: 'Kept' }] }]
+    expect(parseVaultAccounts(json)[0]).toMatchObject({ provider: '', name: 'Kept', category: '', type: '', balance: 5 })
+  })
+
   it('skips accounts that are not OPEN or carry no URN', () => {
     const json = [vaultConnection('X', [
       vaultAccount({ urn: URN(1), status: 'CLOSED' }),

@@ -1,5 +1,15 @@
 import { z } from 'zod'
-import { minifiedResult, untrustedEnvelope, UNTRUSTED_CONTENT_RULE } from '@chrischall/mcp-utils'
+import {
+  minifiedResult,
+  briefLine as kitBriefLine,
+  briefDate,
+  briefFlat,
+  briefResult,
+  briefViewParam,
+  escapeBriefTitle,
+  isBriefView,
+  BRIEF_MAX,
+} from '@chrischall/mcp-utils'
 import type { McpServer } from '@modelcontextprotocol/server'
 import type { AppContext } from '../index.js'
 import type { Database } from '../db.js'
@@ -266,55 +276,36 @@ const LIMIT_RANGE = `a whole number from 1 to ${MAX_QUERY_LIMIT}`
 const limitArg = (dflt: number) =>
   z.number().int().min(1).max(MAX_QUERY_LIMIT).optional().describe(`Default ${dflt}; ${LIMIT_RANGE}`)
 
-const BRIEF_MAX = 120
-
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
-/** The shortest the merchant name is cut to before the status gives way too. */
-const NAME_FLOOR = 24
-
-const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, Math.max(n - 1, 0))}…` : s)
+/** What a transaction with neither merchant nor description is called. */
+const UNTITLED = '(no description)'
 
 /**
- * One transaction as one line, `title — <ISO date | no date> — <status>`, cut
- * to at most 120 characters as a WHOLE, title first: the merchant name
- * shortens until the line fits, and only once it is at its floor does the
- * status give way too. The title is the merchant (else the bank's
- * description) and the signed amount: negative = money out, positive = money
- * in, as everywhere in this server. A name that starts with `-- ` or `\` is
- * escaped with one leading `\`, so a merchant can never masquerade as a note
- * line (the host strips that one backslash).
+ * One transaction as one brief line (the fleet contract, `briefLine` in
+ * mcp-utils): `title — <ISO date | no date> — <status>`, at most 120
+ * characters cut as a WHOLE, title first. The title is the merchant (else the
+ * bank's description) followed by the signed amount: negative = money out,
+ * positive = money in, as everywhere in this server. Only the NAME shortens —
+ * the amount is reserved before the cut, then spliced back in after the
+ * (possibly cut) name, so a long merchant never costs the line its amount.
  */
 export function briefLine(tx: QueryTransactionRow): string {
-  const raw = (tx.merchant || tx.description).trim() || '(no description)'
-  const name = raw.startsWith('-- ') || raw.startsWith('\\') ? `\\${raw}` : raw
   const amount = ` ${tx.amount < 0 ? '-' : '+'}${money.format(Math.abs(tx.amount))}`
-  const sep = ` — ${tx.date || 'no date'} — `
-  const status = tx.status || 'no status'
-  const room = BRIEF_MAX - amount.length - sep.length
-  if (name.length + status.length <= room) return `${name}${amount}${sep}${status}`
-  const shown = cut(name, Math.max(room - status.length, Math.min(name.length, NAME_FLOOR)))
-  return `${shown}${amount}${sep}${cut(status, room - shown.length)}`.slice(0, BRIEF_MAX)
-}
-
-/**
- * The brief page: one line per transaction, then the notes a `-- ` line
- * carries — `-- none` when nothing matches, `-- N of M shown` when the page
- * holds fewer rows than match, so the brief view never silently drops a page.
- */
-export function briefLines(result: ListResult): string[] {
-  if (result.total === 0) return ['-- none']
-  const lines = result.transactions.map(briefLine)
-  if (result.transactions.length < result.total) {
-    lines.push(`-- ${result.transactions.length} of ${result.total} shown`)
-  }
-  return lines
+  const name = tx.merchant || tx.description
+  const line = kitBriefLine(
+    { title: name, date: briefDate(tx.date), status: tx.status || 'no status' },
+    { max: BRIEF_MAX - amount.length, untitled: UNTITLED },
+  )
+  const full = escapeBriefTitle(briefFlat(name) ?? UNTITLED)
+  const at = line.startsWith(`${full} — `) ? full.length : line.indexOf('… — ') + 1
+  return `${line.slice(0, at)}${amount}${line.slice(at)}`
 }
 
 /** Merchant names and bank descriptions are text this server did not write. */
-const BRIEF_NOTE =
+const WHO_WROTE =
   'Merchant names and transaction descriptions are written by your bank and the merchants, ' +
-  `not by Credit Karma or this server. ${UNTRUSTED_CONTENT_RULE}`
+  'not by Credit Karma or this server.'
 
 export function registerQueryTools(server: McpServer, ctx: AppContext): void {
   server.registerTool(
@@ -340,17 +331,17 @@ export function registerQueryTools(server: McpServer, ctx: AppContext): void {
         max_amount: z.number().optional().describe('Maximum absolute amount'),
         limit: limitArg(50),
         offset: z.number().int().min(0).optional().describe('Default 0; a whole number, 0 or more'),
-        view: z.enum(['full', 'brief']).optional().describe(
-          '"full" (default) returns the JSON page; "brief" returns one line per transaction: ' +
-          'merchant and signed amount — date (YYYY-MM-DD, or "no date") — status, inside the ' +
-          'untrusted-data envelope, with "-- " note lines for an empty ("-- none") or partial ' +
-          '("-- N of M shown") page.',
+        view: briefViewParam(
+          ['full'],
+          'A brief line\'s title is the merchant (else the description) and the signed amount.',
         ),
       }),
     },
     async ({ view, ...args }) => {
       const result = await handleListTransactions(args, ctx)
-      if (view === 'brief') return minifiedResult(untrustedEnvelope(briefLines(result), { note: BRIEF_NOTE }))
+      if (isBriefView(view)) {
+        return briefResult(result.transactions.map(briefLine), { total: result.total, whoWrote: WHO_WROTE })
+      }
       return minifiedResult(result)
     }
   )

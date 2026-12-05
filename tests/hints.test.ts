@@ -1,48 +1,32 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { createTestHarness } from '@chrischall/mcp-utils/test'
+import { createTestHarness, expectMintHintContract, listRegisteredTools, mintHintReport, type ListedTool } from '@chrischall/mcp-utils/test'
 import type { AppContext } from '../src/index.js'
 import { CreditKarmaClient } from '../src/client.js'
 import { initDb, upsertAccount, upsertCategory, upsertMerchant, upsertTransaction, type TransactionRow } from '../src/db.js'
 import { registerHealthcheckTools } from '../src/tools/healthcheck.js'
 import { registerAuthTools } from '../src/tools/auth.js'
 import { registerSyncTools } from '../src/tools/sync.js'
-import { registerQueryTools, briefLine, briefLines, type QueryTransactionRow } from '../src/tools/query.js'
+import { registerQueryTools, briefLine, type QueryTransactionRow } from '../src/tools/query.js'
 import { UNTRUSTED_CONTENT_RULE } from '@chrischall/mcp-utils'
 import { registerSqlTools } from '../src/tools/sql.js'
 import { registerBalanceTools } from '../src/tools/balances.js'
 
 /**
  * Context-group hints (`_meta.mint`, the mcp-host context-groups contract),
- * asserted against the served tool list — what a host actually sees.
+ * asserted against the served tool list — what a host actually sees. The
+ * contract rules are the kit's (`expectMintHintContract`); the intent table
+ * below is this server's decision.
  */
-type Mint = {
-  domain?: unknown; intent?: unknown; canonical?: unknown; subject?: unknown
-  when?: { start?: unknown; end?: unknown }; aliases?: unknown
-}
-type Listed = {
-  name: string
-  annotations?: { readOnlyHint?: unknown }
-  inputSchema: { properties?: Record<string, { enum?: unknown[] }> }
-  _meta?: { mint?: Mint }
-}
+type Listed = ListedTool & { inputSchema: { properties?: Record<string, unknown> } }
 
-const DOMAINS = ['school', 'home', 'work', 'family', 'health', 'money', 'travel', 'food']
-const INTENTS = ['whats-new', 'whats-due', 'whats-on', 'lookup', 'turn-on-off', 'send', 'change', 'other']
-const CANONICAL_INTENTS = ['whats-new', 'whats-due', 'whats-on']
-const KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases']
-
-/** The intent every tool declares — this table is the assertion. */
-const EXPECTED_INTENT: Record<string, string> = {
-  ck_set_session: 'other',
-  ck_forget_session: 'other',
-  ck_sync_transactions: 'other',
-  ck_list_transactions: 'whats-new',
-  ck_get_recent_transactions: 'whats-new',
-  ck_get_spending_by_category: 'lookup',
-  ck_get_spending_by_merchant: 'lookup',
-  ck_get_account_summary: 'lookup',
-  ck_get_account_balances: 'lookup',
-  ck_query_sql: 'lookup',
+/** The tools declaring each intent — this table is the assertion. */
+const EXPECTED_BY_INTENT: Record<string, string[]> = {
+  other: ['ck_forget_session', 'ck_set_session', 'ck_sync_transactions'],
+  'whats-new': ['ck_get_recent_transactions', 'ck_list_transactions'],
+  lookup: [
+    'ck_get_account_balances', 'ck_get_account_summary', 'ck_get_spending_by_category',
+    'ck_get_spending_by_merchant', 'ck_query_sql',
+  ],
 }
 
 function seed(): AppContext {
@@ -65,75 +49,36 @@ let tools: Listed[]
 
 beforeAll(async () => {
   const ctx = seed()
-  harness = await createTestHarness((s) => {
+  const register = (s: Parameters<typeof registerQueryTools>[0]) => {
     registerHealthcheckTools(s, ctx)
     registerAuthTools(s, ctx)
     registerSyncTools(s, ctx)
     registerQueryTools(s, ctx)
     registerBalanceTools(s, ctx)
     registerSqlTools(s, ctx)
-  })
-  tools = (await harness.client.listTools()).tools as unknown as Listed[]
+  }
+  harness = await createTestHarness(register)
+  tools = (await listRegisteredTools(register)) as Listed[]
 })
 afterAll(async () => { if (harness) await harness.close() })
 
-const hinted = () => tools.filter((t) => !t.name.endsWith('_healthcheck'))
 const tool = (name: string) => tools.find((t) => t.name === name)!
 
 describe('_meta.mint on tools/list', () => {
-  it('names every served tool, so a new tool cannot skip the decision', () => {
-    expect(hinted().map((t) => t.name).sort()).toEqual(Object.keys(EXPECTED_INTENT).sort())
-    expect(tool('ck_healthcheck')._meta?.mint).toBeUndefined()
+  it('meets the host contract: domain money on every tool but the healthcheck', () => {
+    expectMintHintContract(tools, { prefix: 'ck', domain: 'money' })
+    expect(tool('ck_healthcheck')._meta?.['mint']).toBeUndefined()
   })
 
-  it.each(Object.entries(EXPECTED_INTENT))('%s declares domain money and intent %s', (name, intent) => {
-    const mint = tool(name)._meta?.mint
-    expect(mint, name).toBeDefined()
-    expect(mint!.domain).toBe('money')
-    expect(mint!.intent).toBe(intent)
-  })
-
-  it('every hint is shaped per the host contract', () => {
-    for (const t of hinted()) {
-      const mint = t._meta!.mint!
-      const props = t.inputSchema.properties ?? {}
-      expect(Object.keys(mint).filter((k) => !KEYS.includes(k)), t.name).toEqual([])
-      expect(DOMAINS, t.name).toContain(mint.domain)
-      expect(INTENTS, t.name).toContain(mint.intent)
-      if ('canonical' in mint) {
-        expect(mint.canonical, t.name).toBe(true)
-        expect(t.annotations?.readOnlyHint, t.name).toBe(true)
-        expect(CANONICAL_INTENTS, t.name).toContain(mint.intent)
-      }
-      if ('subject' in mint) expect(props, t.name).toHaveProperty(mint.subject as string)
-      if ('when' in mint) {
-        expect(Object.keys(mint.when!).sort(), t.name).toEqual(['end', 'start'])
-        expect(props, t.name).toHaveProperty(mint.when!.start as string)
-        expect(props, t.name).toHaveProperty(mint.when!.end as string)
-      }
-      if ('aliases' in mint) {
-        const aliases = mint.aliases as string[]
-        expect(aliases.length, t.name).toBeGreaterThan(0)
-        expect(aliases.length, t.name).toBeLessThanOrEqual(8)
-        for (const a of aliases) {
-          expect(a.length, t.name).toBeLessThanOrEqual(40)
-          expect(a, t.name).toBe(a.toLowerCase())
-        }
-      }
-    }
-  })
-
-  it('has at most one canonical read per what’s-new/due/on intent', () => {
-    for (const intent of CANONICAL_INTENTS) {
-      const canonical = hinted().filter((t) => t._meta!.mint!.intent === intent && t._meta!.mint!.canonical === true)
-      expect(canonical.length, intent).toBeLessThanOrEqual(1)
-    }
+  it('declares the intended intent on every tool, so a new tool cannot skip the decision', () => {
+    const byIntent = mintHintReport(tools, { prefix: 'ck' }).byIntent
+    const sorted = Object.fromEntries(Object.entries(byIntent).map(([k, v]) => [k, [...v].sort()]))
+    expect(sorted).toEqual(EXPECTED_BY_INTENT)
   })
 
   it('marks ck_list_transactions the one canonical read: whats-new over its date range, no subject', () => {
-    const canonical = hinted().filter((t) => t._meta!.mint!.canonical === true).map((t) => t.name)
-    expect(canonical).toEqual(['ck_list_transactions'])
-    const mint = tool('ck_list_transactions')._meta!.mint!
+    expect(mintHintReport(tools, { prefix: 'ck' }).canonical).toEqual(['ck_list_transactions'])
+    const mint = tool('ck_list_transactions')._meta!['mint']
     expect(mint).toMatchObject({
       domain: 'money', intent: 'whats-new', canonical: true,
       when: { start: 'start_date', end: 'end_date' },
@@ -202,6 +147,19 @@ describe('ck_list_transactions view: brief', () => {
     expect(briefLine(tx({ merchant: '--x' }))).toBe('--x -$1.00 — 2026-11-01 — posted')
   })
 
+  it('escapes a bare "--" name, which the " — date" tail would turn into a note', () => {
+    expect(briefLine(tx({ merchant: '--' }))).toBe('\\-- -$1.00 — 2026-11-01 — posted')
+  })
+
+  it('flattens control characters and line breaks in third-party text onto one line', () => {
+    expect(briefLine(tx({ merchant: 'Corner\nMarket\t  42', status: 'posted\r\n' })))
+      .toBe('Corner Market 42 -$1.00 — 2026-11-01 — posted')
+  })
+
+  it('says "no date" for a stored date the brief cannot read', () => {
+    expect(briefLine(tx({ date: 'garbage' }))).toBe('(no description) -$1.00 — no date — posted')
+  })
+
   it('cuts the line as a WHOLE to ≤ 120 chars, title first, even when the status alone overflows', () => {
     const line = briefLine(tx({ merchant: 'M'.repeat(80), status: 'S'.repeat(200) }))
     expect(line.length).toBeLessThanOrEqual(120)
@@ -217,8 +175,9 @@ describe('ck_list_transactions view: brief', () => {
     const lines = await brief({ limit: 2 })
     expect(lines).toHaveLength(3)
     expect(lines[2]).toBe('-- 2 of 4 shown')
-    expect(await brief({ offset: 10 })).toEqual(['-- 0 of 4 shown'])
-    expect(briefLines({ transactions: [], total: 0, offset: 0, limit: 50 })).toEqual(['-- none'])
+    // The fleet contract (mcp-utils briefNotes): an empty page says "-- none"
+    // AND how many match, rather than the count alone.
+    expect(await brief({ offset: 10 })).toEqual(['-- none', '-- 0 of 4 shown'])
   })
 
   it('keeps the full JSON answer by default', async () => {

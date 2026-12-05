@@ -35,17 +35,18 @@
   ],
   "scripts": {
     "build": "tsc && npm run bundle",
-    "bundle": "esbuild src/index.ts --bundle --alias:zod/v4=./node_modules/zod/v4/index.cjs --platform=node --format=esm --external:dotenv --define:process.env.WS_NO_BUFFER_UTIL=true --define:process.env.WS_NO_UTF_8_VALIDATE=true --banner:js=\"import { createRequire as __createRequire } from 'module'; const require = __createRequire(import.meta.url);\" --outfile=dist/bundle.js",
+    "bundle": "mcp-utils-bundle --ws-no-native",
     "start": "node dist/index.js",
     "dev": "node --env-file=.env dist/index.js",
     "inspect:accounts": "node scripts/inspect-accounts.mjs",
     "test": "npm run typecheck && vitest run",
     "test:watch": "vitest",
     "test:coverage": "npm run typecheck && vitest run --coverage",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json"
+    "typecheck": "tsc -p tsconfig.test.json",
+    "skills:check": "mcp-utils-skill-sections --check"
   },
   "dependencies": {
-    "@chrischall/mcp-utils": "^3.1.0",
+    "@chrischall/mcp-utils": "^3.13.0",
     "@fetchproxy/bootstrap": "^3.6.2",
     "@fetchproxy/server": "^3.6.2",
     "@modelcontextprotocol/server": "^2.3.0",

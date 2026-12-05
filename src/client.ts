@@ -3,7 +3,8 @@ import {
   decodeJwtClaim,
   parseCookieHeader,
   EdgeBlockedError,
-  detectEdgeBlock,
+  assertNotEdgeBlocked,
+  cancellableSleep,
 } from '@chrischall/mcp-utils'
 import { TokenManager } from '@chrischall/mcp-utils/session'
 import { CkAuthError } from './authError.js'
@@ -446,7 +447,7 @@ export class CreditKarmaClient {
     if (response.status === 401) throw new Error('TOKEN_EXPIRED')
 
     if (response.status === 429) {
-      await sleep(RATE_LIMIT_BACKOFF_MS)
+      await cancellableSleep(RATE_LIMIT_BACKOFF_MS)
       response = await this.graphqlPost(request)
       if (response.status === 401) throw new Error('TOKEN_EXPIRED')
     }
@@ -461,7 +462,7 @@ export class CreditKarmaClient {
 
     // A CDN/WAF refusal page is not Credit Karma's answer, and its markers sit
     // past the 200-char cut below — so name it here, from the full body.
-    throwIfEdgeBlocked(response, body, 'POST', '/graphql')
+    assertNotEdgeBlocked({ body, headers: response.headers, status: response.status }, { service: 'creditkarma.com', method: 'POST', path: '/graphql' })
 
     throw new Error(httpErrorMessage(response.status, body))
   }
@@ -519,7 +520,7 @@ export class CreditKarmaClient {
     if (response.status === 401) throw new Error('TOKEN_EXPIRED')
 
     if (response.status === 429) {
-      await sleep(RATE_LIMIT_BACKOFF_MS)
+      await cancellableSleep(RATE_LIMIT_BACKOFF_MS)
       response = await this.graphqlPost(body, op.clientName, op.clientVersion)
       if (response.status === 401) throw new Error('TOKEN_EXPIRED')
     }
@@ -532,7 +533,7 @@ export class CreditKarmaClient {
 
     const text = await readBodyOrEmpty(response)
     if (isNoQueryFound(response.status, text)) return NO_QUERY_FOUND
-    throwIfEdgeBlocked(response, text, 'POST', '/graphql')
+    assertNotEdgeBlocked({ body: text, headers: response.headers, status: response.status }, { service: 'creditkarma.com', method: 'POST', path: '/graphql' })
     throw new Error(httpErrorMessage(response.status, text))
   }
 
@@ -652,7 +653,7 @@ export class CreditKarmaClient {
       // Checked BEFORE the session_rejected throw: an edge block answers 403
       // without CK ever seeing the refresh token, so it must not read as a
       // rejected session (or trigger the re-bootstrap that one gets).
-      throwIfEdgeBlocked(res, body, 'POST', CK_REFRESH_PATH)
+      assertNotEdgeBlocked({ body, headers: res.headers, status: res.status }, { service: 'creditkarma.com', method: 'POST', path: CK_REFRESH_PATH })
       const contentType = res.headers.get('content-type') ?? ''
       const looksHtml = !contentType.includes('json') && /^\s*<(!doctype|html)/i.test(body)
       const detail = looksHtml
@@ -860,10 +861,6 @@ function parseTransactionPage(json: unknown): TransactionPage {
   return transactionPage as TransactionPage
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms))
-}
-
 /** Read a response body. Split out from {@link httpErrorMessage} because
  *  `fetchPage` needs the body BEFORE it knows whether this is a retryable
  *  gateway blip or a real error — and a body can only be read once. The
@@ -889,15 +886,6 @@ export function isNoQueryFound(status: number, body: string): boolean {
   return status === 400 && /"message"\s*:\s*"No query found"/.test(body)
 }
 
-/**
- * Throw {@link EdgeBlockedError} when a non-2xx response is a CDN/WAF refusal
- * page rather than Credit Karma's own answer (chrischall/mcp-host#1015). The
- * healthcheck reports that as `edge_blocked`, not a rejected credential.
- */
-function throwIfEdgeBlocked(res: Response, body: string, method: string, path: string): void {
-  const edge = detectEdgeBlock({ body, headers: res.headers, status: res.status })
-  if (edge) throw new EdgeBlockedError(res.status, edge.vendor, { service: 'creditkarma.com', method, path })
-}
 
 /**
  * Build an `HTTP <status>: <body>` error message for a failed GraphQL response,

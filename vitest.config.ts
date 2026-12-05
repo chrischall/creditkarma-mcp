@@ -1,19 +1,7 @@
-import { defineConfig } from 'vitest/config'
+import { defineFleetConfig } from '@chrischall/mcp-utils/test/vitest'
 
-export default defineConfig({
-  test: {
-    // Isolates tests from the developer's real ~/.creditkarma-mcp/session.
-    setupFiles: ['tests/setup.ts'],
-    coverage: {
-      provider: 'v8',
-      include: ['src/**/*.ts'],
-      exclude: ['src/index.ts'],
-      thresholds: {
-        lines: 100,
-        functions: 100,
-        branches: 100,
-        statements: 100
-      }
-    }
-  }
+// tests/setup.ts isolates tests from the developer's real ~/.creditkarma-mcp/.
+export default defineFleetConfig({
+  setupFiles: ['tests/setup.ts'],
+  coverage100: true,
 })

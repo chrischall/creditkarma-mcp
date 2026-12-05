@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { CreditKarmaClient, CK_REFRESH_ENDPOINT, CK_CLIENT_NAME, CK_CLIENT_VERSION } from '../src/client.js'
 import { isCkAuthError, type CkAuthError } from '../src/authError.js'
 import { EdgeBlockedError } from '@chrischall/mcp-utils'
-import { makeJwt } from './helpers.js'
+import { fakeJwt } from '@chrischall/mcp-utils/test'
 
 // 2026-10-13: every refresh failed with `HTTP 400 — (non-JSON error page …)`,
 // even minutes after a fresh sign-in. The cause was the ENDPOINT: CK's web app
@@ -13,8 +13,8 @@ import { makeJwt } from './helpers.js'
 // session when it was a dead route.
 
 const nowS = () => Math.floor(Date.now() / 1000)
-const access = (expInS: number) => makeJwt({ exp: nowS() + expInS, iat: nowS() - 60, glid: 'trace-123' })
-const REFRESH = makeJwt({ exp: nowS() + 8 * 3600, iat: nowS() - 60 })
+const access = (expInS: number) => fakeJwt({ exp: nowS() + expInS, iat: nowS() - 60, glid: 'trace-123' })
+const REFRESH = fakeJwt({ exp: nowS() + 8 * 3600, iat: nowS() - 60 })
 
 const page = () =>
   new Response(
@@ -203,7 +203,7 @@ describe('refresh only when needed', () => {
     const spy = vi
       .spyOn(global, 'fetch')
       .mockResolvedValueOnce(new Response('', { status: 401 }))
-      .mockResolvedValueOnce(tokens(fresh, makeJwt({ exp: nowS() + 9 * 3600 })))
+      .mockResolvedValueOnce(tokens(fresh, fakeJwt({ exp: nowS() + 9 * 3600 })))
       .mockResolvedValueOnce(page())
     await c.fetchPage()
     expect(spy.mock.calls.map(urlOf)).toEqual([

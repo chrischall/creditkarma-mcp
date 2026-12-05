@@ -13,9 +13,9 @@ function makeTmpDir(): string {
   return mkdtempSync(join(tmpdir(), 'ck-test-'))
 }
 
-import { makeJwt } from '../helpers.js'
-const expiredJwt = makeJwt({ exp: Math.floor(Date.now() / 1000) - 3600 })
-const validJwt = makeJwt({ exp: Math.floor(Date.now() / 1000) + 3600 })
+import { fakeJwt } from '@chrischall/mcp-utils/test'
+const expiredJwt = fakeJwt({ exp: Math.floor(Date.now() / 1000) - 3600 })
+const validJwt = fakeJwt({ exp: Math.floor(Date.now() / 1000) + 3600 })
 
 describe('ck_set_session', () => {
   let ctx: AppContext

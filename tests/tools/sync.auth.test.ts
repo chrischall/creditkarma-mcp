@@ -15,7 +15,7 @@ import { CkAuthError } from '../../src/authError.js'
 import { initDb } from '../../src/db.js'
 import type { AppContext } from '../../src/index.js'
 import type { TransactionPage } from '../../src/client.js'
-import { makeJwt } from '../helpers.js'
+import { fakeJwt } from '@chrischall/mcp-utils/test'
 
 const emptyPage = (): TransactionPage => ({
   transactions: [],
@@ -24,7 +24,7 @@ const emptyPage = (): TransactionPage => ({
 
 /** A refresh JWT whose `exp` is `secondsFromNow` away (negative ⇒ expired). */
 const refreshJwt = (secondsFromNow: number) =>
-  makeJwt({ glid: 'g1', exp: Math.floor(Date.now() / 1000) + secondsFromNow })
+  fakeJwt({ glid: 'g1', exp: Math.floor(Date.now() / 1000) + secondsFromNow })
 
 describe('refreshOrThrow — re-reading browser cookies', () => {
   let ctx: AppContext

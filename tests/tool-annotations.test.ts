@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { createTestHarness } from '@chrischall/mcp-utils/test'
+import { describe, it, expect, beforeAll } from 'vitest'
+import { annotationProblems, listRegisteredTools, type ListedTool } from '@chrischall/mcp-utils/test'
 import type { AppContext } from '../src/index.js'
 import { registerHealthcheckTools } from '../src/tools/healthcheck.js'
 import { registerAuthTools } from '../src/tools/auth.js'
@@ -9,22 +9,20 @@ import { registerSqlTools } from '../src/tools/sql.js'
 import { registerBalanceTools } from '../src/tools/balances.js'
 
 /**
- * Fleet annotation meta-test. `destructiveHint` DEFAULTS TO TRUE whenever
- * readOnlyHint is false, so a write that forgets to declare it publishes as
- * destructive and nothing fails — a considered `false` and a forgotten one
- * leave identical annotations. So every write must CHOOSE, no read may claim
- * to be destructive, and every tool says whether it reaches the network.
- * Reads the annotations off the wire (tools/list), not a hand-kept list.
+ * Annotations as served (tools/list). The fleet rules — every write chooses a
+ * boolean destructiveHint, no read claims to be destructive, every tool says
+ * whether it reaches the network — are the kit's `annotationProblems`; the
+ * tables below are this server's own decisions.
  */
 interface Ann { readOnlyHint?: unknown; destructiveHint?: unknown; openWorldHint?: unknown }
 
-let harness: Awaited<ReturnType<typeof createTestHarness>>
+let tools: ListedTool[]
 let ann: Record<string, Ann | undefined>
 
 beforeAll(async () => {
   // Registration only — no handler runs, so the context is never touched.
   const ctx = {} as AppContext
-  harness = await createTestHarness((s) => {
+  tools = await listRegisteredTools((s) => {
     registerHealthcheckTools(s, ctx)
     registerAuthTools(s, ctx)
     registerSyncTools(s, ctx)
@@ -32,29 +30,16 @@ beforeAll(async () => {
     registerBalanceTools(s, ctx)
     registerSqlTools(s, ctx)
   })
-  ann = Object.fromEntries(
-    (await harness.client.listTools()).tools.map((t) => [t.name, t.annotations as Ann | undefined]),
-  )
+  ann = Object.fromEntries(tools.map((t) => [t.name, t.annotations as Ann | undefined]))
 })
-afterAll(async () => { if (harness) await harness.close() })
 
 describe('tool annotations', () => {
   it('covers the full surface (guards against a registrar being dropped here)', () => {
     expect(Object.keys(ann)).toHaveLength(11)
   })
 
-  it('sets an explicit boolean destructiveHint on every write', () => {
-    const undeclared = Object.entries(ann)
-      .filter(([, a]) => a?.readOnlyHint !== true && typeof a?.destructiveHint !== 'boolean')
-      .map(([n]) => n)
-    expect(undeclared).toEqual([])
-  })
-
-  it('never lets a read claim to be destructive', () => {
-    const contradictory = Object.entries(ann)
-      .filter(([, a]) => a?.readOnlyHint === true && a?.destructiveHint === true)
-      .map(([n]) => n)
-    expect(contradictory).toEqual([])
+  it('meets the fleet annotation rules', () => {
+    expect(annotationProblems(tools)).toEqual([])
   })
 
   it('declares openWorldHint on every tool: network for CK calls, local for SQLite/session-file tools', () => {

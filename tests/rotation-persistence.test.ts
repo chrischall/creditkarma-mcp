@@ -5,7 +5,7 @@ import { join } from 'path'
 import { CreditKarmaClient } from '../src/client.js'
 import { persistRotatedSessions, resolveAuth } from '../src/auth.js'
 import { readSavedSession } from '../src/session.js'
-import { makeJwt } from './helpers.js'
+import { fakeJwt } from '@chrischall/mcp-utils/test'
 
 // fleet-audit#69: every token refresh ROTATES CK's refresh token. The
 // client used to keep the rotated pair only in memory, so (a) the Cookie header
@@ -13,7 +13,7 @@ import { makeJwt } from './helpers.js'
 // the dead token from CK_COOKIES and failed with session_rejected.
 
 const jwt = (secondsFromNow: number, tag: string) =>
-  makeJwt({ tag, exp: Math.floor(Date.now() / 1000) + secondsFromNow })
+  fakeJwt({ tag, exp: Math.floor(Date.now() / 1000) + secondsFromNow })
 
 const refreshOk = (accessToken: string, refreshToken?: string) =>
   vi.spyOn(global, 'fetch').mockResolvedValueOnce(

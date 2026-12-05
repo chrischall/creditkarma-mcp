@@ -32,7 +32,7 @@ src/
   vault.ts              # Intuit vault (linked-account balances): idxAuth token → POST /v2/search/connections
   creditReport.ts       # Credit-report parsing (getCreditReportHistory → getCreditReport)
   matching.ts           # Pair credit-report rows with the linked accounts they duplicate
-  json.ts               # Narrowing helpers for untyped CK / Intuit JSON
+  json.ts               # throwOnGraphqlErrors (narrowing itself is mcp-utils asRecord/asString)
   accountId.ts          # Synthesize a stable account id from provider + last-4 (CK returns empty ids)
   queryHash.ts          # Re-read CK's persisted-query hash from its web bundle when the compiled one goes stale
   debug.ts              # CK_DEBUG=1 stderr tracing of auth + refresh (names, JWT timings, redacted bodies — never values)
@@ -46,7 +46,7 @@ src/
                         #   ck_get_account_summary
     balances.ts         # ck_get_account_balances + refreshBalances() (run once by every sync)
     sql.ts              # ck_query_sql
-    hints.ts            # moneyMeta() — `_meta.mint` context-group hints (group `money`; ck_list_transactions is the canonical what's-new read, with view: brief)
+    hints.ts            # moneyMeta = mintMeta('money') from @chrischall/mcp-utils/mint (ck_list_transactions is the canonical what's-new read, with view: brief via the mcp-utils brief kit)
 ```
 
 Each tool file exports tool definitions (MCP schemas) and a handler. `index.ts` aggregates all tools and routes by name.
@@ -58,7 +58,7 @@ Each tool file exports tool definitions (MCP schemas) and a handler. `index.ts` 
 Three paths in priority order:
 
 1. **`CK_COOKIES` env var** — full Cookie header. Caller parses the embedded `CKAT=<accessJWT>%3B<refreshJWT>` to extract both JWTs. Unchanged from pre-fetchproxy behavior.
-2. **Saved session via `ck_set_session`** — `src/session.ts` writes the Cookie header to `~/.creditkarma-mcp/session` (0600, override with `CK_SESSION_PATH`) and `resolveLocalAuth()` reads it back with plain `fs`. It used to be a `CK_COOKIES` line in `<install>/.env`, which the shipped `.mcpb` never read back: dotenv is `--external` in the bundle and `node_modules/` is `.mcpbignore`d, so `loadDotenvSafely` silently no-ops (fleet-audit#71). Paths 1 and 2 are both local candidates — the one with the fresher refresh JWT wins (saved file on a tie). Tests isolate `CK_SESSION_PATH` via `tests/setup.ts`. `ck_forget_session` deletes the file (`deleteSavedSession`) and calls `client.clearSession()`; it cannot unset a host-supplied `CK_COOKIES` and says so (fleet-audit#1158).
+2. **Saved session via `ck_set_session`** — `src/session.ts` writes the Cookie header to `~/.creditkarma-mcp/session` (0600, override with `CK_SESSION_PATH`) and `resolveLocalAuth()` reads it back with plain `fs`. It used to be a `CK_COOKIES` line in `<install>/.env`, which the shipped `.mcpb` never read back: dotenv is external to the bundle and `node_modules/` is not in the `.mcpb`, so `loadDotenvSafely` silently no-ops (fleet-audit#71). Paths 1 and 2 are both local candidates — the one with the fresher refresh JWT wins (saved file on a tie). Tests isolate `CK_SESSION_PATH` and `CK_DB_PATH` via `tests/setup.ts` (mcp-utils `isolateStateDir` + `installHomeLeakGuard`). `ck_forget_session` deletes the file (`deleteSavedSession`) and calls `client.clearSession()`; it cannot unset a host-supplied `CK_COOKIES` and says so (fleet-audit#1158).
 3. **fetchproxy fallback** — `@fetchproxy/bootstrap` (3.4+) spins up a one-shot WebSocket bridge to the ContextMint Bridge extension (the fetchproxy extension renamed, same maintainer; public source at https://github.com/nullnet-app/contextmint-bridge, releases ship a `.sha256` beside each zip) and reads the `CKAT` + `CKTRKID` cookies via `chrome.cookies.get({url: "https://www.creditkarma.com"})` (`storageSubdomain: 'www'` — the bare apex can't see a host-only `www` cookie; www sees those and the `.creditkarma.com` ones the web app writes). No tab is involved: the extension reads the cookie store of the Chrome profile it is installed and paired in, so a sign-in in another profile/browser reads as "CKAT missing". Returns once. Subsequent CK API calls (GraphQL + the token refresh) go direct from Node — fetchproxy is NOT in the hot path.
 
 `CK_DISABLE_FETCHPROXY=1` opts out of path 3 (turns missing creds into a hard error — useful in headless CI).
@@ -79,7 +79,7 @@ CK_SYNC_MAX_PAGES=<n>       # Optional. Pages one ck_sync_transactions call may 
 
 ## Testing
 
-Tests live in `tests/`. Run with `npm test`. No real API calls — client is mocked.
+Tests live in `tests/`. Run with `npm test` (typecheck of src + tests via `tsconfig.test.json`, then vitest). No real API calls — client is mocked. The contract tests use the mcp-utils `/test` kit: `server-boot.test.ts` (npm bin and bundle boot with no credentials), `packaging.test.ts`, `tool-annotations.test.ts` and `hints.test.ts`.
 
 ## Plugin / Marketplace
 
@@ -104,35 +104,15 @@ write-verification, transport archetypes, testing traps) live in
 [`chrischall/workflows`](https://github.com/chrischall/workflows):
 `docs/fleet-conventions.md`, plus `README.md` for the CI pipeline contract.
 
-## Publishing constraints
+## Publishing and versioning
 
-The MCP Registry's [server.schema.json](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) caps `server.json`'s `description` at **100 characters**. Values over that fail `mcp-publisher publish` with HTTP 422 (`validation failed: expected length <= 100, location: body.description`). The other description fields (`manifest.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`) have no published length constraint and can stay longer.
-
-Sanity-check before committing a description change:
-
-```bash
-jq -r '.description | length' server.json
-```
-
-## Versioning
-
-Version appears in SEVEN places — all must match:
-
-1. `package.json` → `"version"`
-2. `package-lock.json` → `npm install --package-lock-only` after changing package.json (or `npm version` does it automatically)
-3. `src/version.ts` → `VERSION` (the server version and fetchproxy bridge identity; `src/index.ts` and `src/auth.ts` import it rather than package.json, which would inline the whole manifest into `dist/bundle.js`)
-4. `manifest.json` → `"version"`
-5. `server.json` → `"version"` and `packages[].version` (two entries)
-6. `.claude-plugin/plugin.json` → `"version"`
-7. `.claude-plugin/marketplace.json` → `plugins[].version` and `metadata.version`
-
-### Release flow
-
-Commits land on `main` via PR. release-please (`.github/workflows/release-please.yml`) opens or updates a `chore(main): release X.Y.Z` PR whenever Conventional-Commit messages (`feat:`, `fix:`, etc.) accumulate. Merging the release PR creates the tag and a GitHub Release; the `publish` job then packs `.mcpb` + `.skill`, publishes to npm with provenance, and pushes to the MCP Registry.
-
-### Important
-
-Do NOT manually bump versions or create tags unless the user explicitly asks. release-please owns versioning.
+The server.json 100-char description limit, the version-carrying files,
+release-please and "never hand-bump a version" are fleet conventions: see
+`docs/fleet-conventions.md` in `chrischall/workflows`. `tests/packaging.test.ts`
+(the mcp-utils `/test` kit) checks them here. Repo-specific: `src/version.ts`
+holds `VERSION` (the server version and fetchproxy bridge identity) so that
+`src/index.ts` and `src/auth.ts` never import package.json, which would inline
+the whole manifest into `dist/bundle.js`.
 
 ## Gotchas
 
@@ -157,8 +137,8 @@ Do NOT manually bump versions or create tags unless the user explicitly asks. re
 - **`src/transaction.graphql` is documentation**: a trimmed record of the `GetTransactions` fields we read (including `accountURN`), never sent or loaded.
 - **GraphQL is persisted-query only**: transactions come from Credit Karma's internal GraphQL API, and the gateway executes **only safelisted operations**. `fetchPage()` therefore sends no query document at all — just `{extensions:{persistedQuery:{version:1,sha256Hash}},operationName,variables}` with `TRANSACTION_QUERY_HASH` from `src/client.ts`. Two headers are mandatory alongside it: `ck-client-name: prime_web` (exact — `web`, the value the *refresh* endpoint takes, is rejected) and a non-empty `ck-client-version` (value irrelevant; it only documents which CK web build the hash came from). `src/transaction.graphql` is kept as documentation of the selection set `parseTransactionPage` reads — it is no longer sent or loaded at runtime, so nothing copies it into `dist/`.
 - **`No query found` means a stale hash, not a flake**: `HTTP 400 {"message":"No query found"}` is the gateway failing to resolve the request against its operation registry — either the `ck-client-*` pair is missing or the persisted hash is no longer registered. It is never retried as-is: the gateway either resolves the hash or it never will. The one recovery worth attempting is **self-healing** (`src/queryHash.ts`) — re-read the current hash from CK's own bundle and replay once. `discoverQueryHash()` GETs the signed-in `/networth/transactions` page, extracts its `prime_web` chunk URLs, and scans them for the `usePregeneratedHashes` manifest (measured 2026-08-05: 22 chunk URLs, manifest in the 13th, ~0.68 MB, ~1s). It is attempted **at most once per client** and skipped without cookies — logged out, that URL serves the *login* bundle, which has no manifest. Discovery never throws; a failure surfaces as the original GraphQL error, so the worst case is exactly the pre-discovery behavior. If it can't heal, derive the hash by hand from the same manifest and update `TRANSACTION_QUERY_HASH`. Verified 2026-08-05 by ablating one header at a time against a live account (issue #114/#115): removing `ck-client-name` or `ck-client-version` 400s; removing cookies, `Origin`/`Referer`/`User-Agent`, `accept`, `ck-trace-id`, `ck-cookie-id`, `ck-device-type` or `ck-client-tz-id` all still return 200. **Historical trap:** this was documented for months as a ~44% upstream flake with the `ck-*` headers explicitly "falsified" — that A/B sent `ck-client-name: web`, the wrong value, so it disproved the wrong thing. The 44%→100% drift was a safelist rollout reaching full coverage.
-- **Build before run**: `dist/` must exist before running the server manually. `npm run build` runs `tsc` + bundles via esbuild into `dist/bundle.js` (the MCPB/manifest entry point).
+- **Build before run**: `dist/` must exist before running the server manually. `npm run build` runs `tsc` + `mcp-utils-bundle --ws-no-native` into `dist/bundle.js` (the MCPB/manifest entry point). The `.mcpb` is packed from the mcp-publish allowlist (manifest.json, dist/bundle.js, package.json, LICENSE); there is no `.mcpbignore`.
 - **stdio transport**: the server logs warnings to **stderr** only — stdout is reserved for JSON-RPC. `dotenv` is loaded with `quiet: true` for the same reason.
 - **Persisted credentials**: `saveSession()` (in `src/session.ts`) writes the saved-session file at mode 0600 in a 0700 directory. Anything else handling secrets in this repo should match. The fetchproxy path is NOT memory-only: `persistRotatedSessions()` (`src/auth.ts`) saves every refresh rotation's `CKAT`/`CKTRKID` Cookie header through `saveSession()` (0600, `CK_SESSION_PATH` or `~/.creditkarma-mcp/session`), fetchproxy-sourced sessions included, so a restart can recover. Don't document it as disk-free.
-- **Coverage**: `vitest.config.ts` enforces 100% line/branch/function/statement coverage on `src/**` (excluding `src/index.ts`). Failing coverage fails CI.
+- **Coverage**: `vitest.config.ts` (`defineFleetConfig({ coverage100: true })`) enforces 100% line/branch/function/statement coverage on `src/**` (excluding `src/index.ts`) under `npm run test:coverage`.
 - **Plugin files**: `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` are for Claude Code plugin distribution — not part of the MCP runtime.

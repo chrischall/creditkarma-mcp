@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.4.2](https://github.com/chrischall/creditkarma-mcp/compare/v3.4.1...v3.4.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** bump the production-dependencies group with 4 updates ([3dbea8f](https://github.com/chrischall/creditkarma-mcp/commit/3dbea8f86b1c15a7d0e8d888d0f885002ad6fa6d))
+
 ## [3.4.1](https://github.com/chrischall/creditkarma-mcp/compare/v3.4.0...v3.4.1) (2026-12-05)
 
 

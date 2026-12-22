@@ -119,7 +119,7 @@ Set `CK_DISABLE_FETCHPROXY=1` to opt out of the fallback (turns missing credenti
 
 #### Option A — ContextMint Bridge extension (recommended)
 
-1. Install ContextMint Bridge: from the Chrome Web Store or, for Safari, the App Store (both list it as ContextMint Bridge). The fallback is the Chrome zip from its [releases page](https://github.com/nullnet-app/contextmint-bridge/releases), loaded unpacked at `chrome://extensions` (Developer mode → **Load unpacked**).
+1. Install ContextMint Bridge. Its Chrome Web Store and App Store listings (both as ContextMint Bridge) aren't public yet, so until they are, install the Chrome zip from its [releases page](https://github.com/nullnet-app/contextmint-bridge/releases), loaded unpacked at `chrome://extensions` (Developer mode → **Load unpacked**); for Safari, follow the bridge repo's README.
 
    ContextMint Bridge is the [fetchproxy](https://github.com/chrischall/fetchproxy) browser extension under its new name, from the same maintainer — fetchproxy's own README ([Extension](https://github.com/chrischall/fetchproxy#extension)) points to it. Its source is public at [nullnet-app/contextmint-bridge](https://github.com/nullnet-app/contextmint-bridge): build it yourself (`npm run build`), or check a release zip against the `.sha256` file published beside it before loading it:
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.4.3](https://github.com/chrischall/creditkarma-mcp/compare/v3.4.2...v3.4.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#292](https://github.com/chrischall/creditkarma-mcp/issues/292)) ([e6c4c82](https://github.com/chrischall/creditkarma-mcp/commit/e6c4c822d78d6a4c210af06c0c11e0c73c45e214))
+* **deps:** bump the MCP SDK to 2.6.0 ([#293](https://github.com/chrischall/creditkarma-mcp/issues/293)) ([4156be4](https://github.com/chrischall/creditkarma-mcp/commit/4156be48ad83c73d09a115d37ddc7b037774b3b9))
+
+
+### Documentation
+
+* **readme:** say the ContextMint Bridge store listings aren't public yet ([#291](https://github.com/chrischall/creditkarma-mcp/issues/291)) ([44b24d8](https://github.com/chrischall/creditkarma-mcp/commit/44b24d8c46d01c487a2d9a6f65132b66be4c6c1f))
+* **skills:** regenerate the setup section(s) of SKILL.md ([#288](https://github.com/chrischall/creditkarma-mcp/issues/288)) ([4f2fb31](https://github.com/chrischall/creditkarma-mcp/commit/4f2fb313ac6b1506de20d747300b80bfa15de814))
+
 ## [3.4.2](https://github.com/chrischall/creditkarma-mcp/compare/v3.4.1...v3.4.2) (2026-12-20)
 
 

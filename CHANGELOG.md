@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.4.4](https://github.com/chrischall/creditkarma-mcp/compare/v3.4.3...v3.4.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.2 and fetchproxy to 3.10.1 ([#298](https://github.com/chrischall/creditkarma-mcp/issues/298)) ([a252cad](https://github.com/chrischall/creditkarma-mcp/commit/a252cad121b7a5ee45b402ce3b179909f1d11428))
+* **deps:** bump the production-dependencies group with 2 updates ([#296](https://github.com/chrischall/creditkarma-mcp/issues/296)) ([e6511b5](https://github.com/chrischall/creditkarma-mcp/commit/e6511b5ffc3e92d86ecea424102acfc4a010424e))
+
 ## [3.4.3](https://github.com/chrischall/creditkarma-mcp/compare/v3.4.2...v3.4.3) (2026-12-23)
 
 
